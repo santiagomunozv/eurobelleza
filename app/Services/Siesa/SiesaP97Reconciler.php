@@ -18,7 +18,7 @@ class SiesaP97Reconciler
         $this->orderLogService = $orderLogService;
     }
 
-    public function reconcile(string $sourceFile, array $parsedReport, bool $dryRun = false): array
+    public function reconcile(string $sourceFile, array $parsedReport, bool $dryRun = false, ?CarbonImmutable $generatedAt = null): array
     {
         $records = collect($parsedReport['records'] ?? []);
         $recordsByOrderNumber = $records->keyBy('normalized_order_number');
@@ -32,7 +32,8 @@ class SiesaP97Reconciler
             $recordsByOrderNumber,
             $dateFrom,
             $coveredUntil,
-            $dryRun
+            $dryRun,
+            $generatedAt
         );
 
         return [
@@ -130,7 +131,8 @@ class SiesaP97Reconciler
         Collection $recordsByOrderNumber,
         ?CarbonImmutable $dateFrom,
         ?CarbonImmutable $coveredUntil,
-        bool $dryRun
+        bool $dryRun,
+        ?CarbonImmutable $generatedAt = null
     ): int {
         if (!$dateFrom || !$coveredUntil) {
             return 0;
@@ -147,6 +149,13 @@ class SiesaP97Reconciler
             ])
             ->whereBetween('created_at', [$dateFrom->startOfDay(), $coveredUntil->endOfDay()])
             ->whereNotIn('shopify_order_number', $documentAltSet->all())
+            // Un pedido que se envió a Siesa DESPUÉS de que este P97 se generó no puede
+            // aparecer en él todavía; no es que Siesa lo haya perdido, simplemente el
+            // P97 es anterior a ese envío. Sin este filtro, cualquier pedido despachado
+            // en la ventana entre la generación del P97 y esta reconciliación se marca
+            // como "faltante" por error y se reabre a pending, arriesgando un reenvío
+            // duplicado a Siesa.
+            ->when($generatedAt, fn($query) => $query->where('updated_at', '<=', $generatedAt))
             ->orderBy('id')
             ->chunkById(200, function (Collection $orders) use ($sourceFile, $dryRun, &$reopened) {
                 foreach ($orders as $order) {

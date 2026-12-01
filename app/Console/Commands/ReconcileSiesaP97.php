@@ -45,7 +45,8 @@ class ReconcileSiesaP97 extends Command
             try {
                 $content = $this->readP97File($path);
                 $parsedReport = $this->parser->parse($content);
-                $summary = $this->reconciler->reconcile($path, $parsedReport, $dryRun);
+                $generatedAt = $this->extractGeneratedAt($path);
+                $summary = $this->reconciler->reconcile($path, $parsedReport, $dryRun, $generatedAt);
 
                 if (!$dryRun) {
                     $this->deleteP97File($path);
@@ -124,6 +125,27 @@ class ReconcileSiesaP97 extends Command
                     $fallbackException
                 );
             }
+        }
+    }
+
+    /**
+     * El nombre del archivo lo genera el bot como
+     * UCVE1064_{date_from}_{date_to}_{generado_fecha}_{generado_hora}.P97
+     * (ver _upload_p97_file en eurobelleza_rpa/bot.py). Se usa ese momento
+     * de generación para no reabrir como "faltantes" pedidos que se
+     * enviaron a Siesa DESPUÉS de que este P97 se generó: ese P97, por
+     * definición, nunca pudo incluirlos.
+     */
+    private function extractGeneratedAt(string $path): ?\Carbon\CarbonImmutable
+    {
+        if (!preg_match('/_(\d{8})_(\d{6})\.P97$/i', $path, $matches)) {
+            return null;
+        }
+
+        try {
+            return \Carbon\CarbonImmutable::createFromFormat('Ymd His', "{$matches[1]} {$matches[2]}");
+        } catch (\Throwable $e) {
+            return null;
         }
     }
 
