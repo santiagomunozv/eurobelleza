@@ -2,15 +2,12 @@
 
 namespace App\Http\Controllers\Admin;
 
-use App\Enums\OrderStatusEnum;
 use App\Http\Controllers\Controller;
-use App\Jobs\ProcessShopifyOrder;
 use App\Models\Order;
 use App\Models\SiesaPaymentGatewayMapping;
 use App\Models\SiesaWarehouseMapping;
-use App\Services\OrderConfigurationValidator;
-use App\Services\OrderLogService;
-use App\Services\Shopify\ShopifyApiClient;
+use App\Services\BulkOrderReprocessService;
+use App\Services\OrderReprocessService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -18,8 +15,11 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class OrderController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, BulkOrderReprocessService $bulkReprocessService): View
     {
+        $reprocessAllCount = $bulkReprocessService->countMatching();
+        $reprocessAllDateFrom = $bulkReprocessService->dateFrom();
+
         $query = Order::query();
 
         if ($request->filled('status')) {
@@ -67,7 +67,13 @@ class OrderController extends Controller
             }
         }
 
-        return view('admin.orders.index', compact('orders', 'warehouseMappings', 'allPaymentGateways'));
+        return view('admin.orders.index', compact(
+            'orders',
+            'warehouseMappings',
+            'allPaymentGateways',
+            'reprocessAllCount',
+            'reprocessAllDateFrom'
+        ));
     }
 
     public function show(Order $order): View
@@ -90,92 +96,32 @@ class OrderController extends Controller
         return view('admin.orders.show', compact('order', 'logs', 'summary'));
     }
 
-    public function reprocess(
-        Order $order,
-        OrderLogService $orderLogService,
-        OrderConfigurationValidator $configValidator,
-        ShopifyApiClient $shopifyApiClient
-    ): RedirectResponse {
-        if (in_array($order->status, [OrderStatusEnum::COMPLETED, OrderStatusEnum::RPA_PROCESSING], true)) {
-            return redirect()
-                ->route('admin.orders.index')
-                ->with('error', $order->status === OrderStatusEnum::COMPLETED
-                    ? 'El pedido ya está completado y no requiere reproceso.'
-                    : 'El pedido está siendo procesado por el RPA y no admite reproceso manual.');
-        }
-
-        try {
-            if ($shopifyApiClient->needsTokenRefresh()) {
-                $shopifyApiClient->refreshAccessToken();
-            }
-
-            $freshData = $shopifyApiClient->getOrderById($order->shopify_order_id);
-
-            if (!$freshData) {
-                return redirect()
-                    ->route('admin.orders.index')
-                    ->with('error', "No se pudo obtener el pedido #{$order->shopify_order_number} desde Shopify.");
-            }
-
-            $order->order_json = $freshData;
-            $order->save();
-        } catch (\Exception $e) {
-            $orderLogService->logError($order, 'Error consultando pedido en Shopify para reproceso manual', [
-                'requested_by_user_id' => auth()->id(),
-                'error' => $e->getMessage(),
-            ]);
-
-            return redirect()
-                ->route('admin.orders.index')
-                ->with('error', "No se pudo actualizar el pedido desde Shopify: {$e->getMessage()}");
-        }
-
-        $financialStatus = $order->order_json['financial_status'] ?? null;
-        if ($financialStatus !== 'paid') {
-            $orderLogService->logWarning($order, 'Reproceso manual bloqueado por pago no confirmado', [
-                'requested_by_user_id' => auth()->id(),
-                'financial_status' => $financialStatus,
-            ]);
-
-            return redirect()
-                ->route('admin.orders.index')
-                ->with('error', "El pedido #{$order->shopify_order_number} no está pagado en Shopify. Estado de pago: {$financialStatus}");
-        }
-
-        $validation = $configValidator->validate($order->order_json);
-        if (!$validation['valid']) {
-            $orderLogService->logWarning($order, 'Reproceso manual bloqueado por configuración incompleta', [
-                'requested_by_user_id' => auth()->id(),
-                'errors' => $validation['errors'],
-                'details' => $validation['details'],
-            ]);
-
-            return redirect()
-                ->route('admin.orders.index')
-                ->with('error', $validation['errors'][0] ?? 'No fue posible reprocesar el pedido por configuración incompleta.');
-        }
-
-        $previousStatus = $order->status->value;
-
-        $order->update([
-            'status' => 'pending',
-            'error_message' => null,
-            'processed_at' => null,
-            'attempts' => 0,
-        ]);
-
-        $orderLogService->logInfo($order, 'Reproceso manual solicitado desde panel administrativo', [
-            'requested_by_user_id' => auth()->id(),
-            'previous_status' => $previousStatus,
-            'new_status' => 'pending',
-            'order_json_refreshed' => true,
-        ]);
-
-        ProcessShopifyOrder::dispatch($order->fresh());
+    public function reprocess(Order $order, OrderReprocessService $reprocessService): RedirectResponse
+    {
+        $result = $reprocessService->reprocess(
+            $order,
+            trigger: 'manual_panel_single',
+            requestedByUserId: auth()->id()
+        );
 
         return redirect()
             ->route('admin.orders.index')
-            ->with('success', "Pedido #{$order->shopify_order_number} enviado a reproceso.");
+            ->with($result['success'] ? 'success' : 'error', $result['message']);
+    }
+
+    public function reprocessAll(BulkOrderReprocessService $bulkReprocessService): RedirectResponse
+    {
+        $count = $bulkReprocessService->dispatch(auth()->id());
+
+        if ($count === 0) {
+            return redirect()
+                ->route('admin.orders.index')
+                ->with('success', 'No hay pedidos que cumplan el criterio de reproceso masivo en este momento.');
+        }
+
+        return redirect()
+            ->route('admin.orders.index')
+            ->with('success', "Se enviaron {$count} pedidos a reproceso masivo. Esto puede tardar varios minutos en completarse.");
     }
 
     public function export(Request $request): StreamedResponse

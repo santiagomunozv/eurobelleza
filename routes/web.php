@@ -81,6 +81,7 @@ Route::get('/dashboard', function () {
 Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () {
     Route::get('/orders', [OrderController::class, 'index'])->name('orders.index');
     Route::get('/orders/export', [OrderController::class, 'export'])->name('orders.export');
+    Route::post('/orders/reprocess-all', [OrderController::class, 'reprocessAll'])->name('orders.reprocess-all');
     Route::get('/orders/{order}', [OrderController::class, 'show'])->name('orders.show');
     Route::post('/orders/{order}/reprocess', [OrderController::class, 'reprocess'])->name('orders.reprocess');
 

@@ -50,4 +50,16 @@ return [
 
     'token_cache_ttl' => env('SIESA_TOKEN_CACHE_TTL', 3600), // segundos
 
+    /*
+    |--------------------------------------------------------------------------
+    | Alerta de salud del bot (P97)
+    |--------------------------------------------------------------------------
+    |
+    | Correo al que se avisa si en el día no han llegado los P97 esperados,
+    | señal de que el bot RPA no está corriendo. Ver siesa:check-p97-health.
+    |
+    */
+
+    'p97_health_alert_email' => env('SIESA_P97_HEALTH_ALERT_EMAIL', 'santiagom2506@gmail.com'),
+
 ];

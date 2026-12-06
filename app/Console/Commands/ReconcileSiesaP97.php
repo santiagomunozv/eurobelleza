@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\SiesaP97File;
 use App\Services\Siesa\SiesaP97Parser;
 use App\Services\Siesa\SiesaP97Reconciler;
 use Illuminate\Console\Command;
@@ -49,6 +50,15 @@ class ReconcileSiesaP97 extends Command
                 $summary = $this->reconciler->reconcile($path, $parsedReport, $dryRun, $generatedAt);
 
                 if (!$dryRun) {
+                    // Se registra antes de borrar el archivo: es la única forma de saber
+                    // después (ej. en siesa:check-p97-health) cuántos P97 llegaron hoy,
+                    // ya que este comando borra el archivo de S3 apenas lo procesa.
+                    SiesaP97File::create([
+                        'file_name' => $path,
+                        'generated_at' => $generatedAt,
+                        'processed_at' => now(),
+                    ]);
+
                     $this->deleteP97File($path);
                 }
 

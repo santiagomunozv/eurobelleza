@@ -39,15 +39,32 @@
                         <h3 class="ui-section-title">Pedidos de Shopify</h3>
                         <p class="ui-section-subtitle">Gestión y seguimiento de pedidos sincronizados con SIESA.</p>
                     </div>
-                    <a href="{{ route('admin.orders.export', request()->query()) }}"
-                        class="ui-btn-primary inline-flex items-center gap-2">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-5 w-5">
-                            <path fill-rule="evenodd"
-                                d="M12 2.25a.75.75 0 01.75.75v11.69l3.22-3.22a.75.75 0 111.06 1.06l-4.5 4.5a.75.75 0 01-1.06 0l-4.5-4.5a.75.75 0 111.06-1.06l3.22 3.22V3a.75.75 0 01.75-.75zm-9 13.5a.75.75 0 01.75.75v2.25a1.5 1.5 0 001.5 1.5h13.5a1.5 1.5 0 001.5-1.5V16.5a.75.75 0 011.5 0v2.25a3 3 0 01-3 3H5.25a3 3 0 01-3-3V16.5a.75.75 0 01.75-.75z"
-                                clip-rule="evenodd" />
-                        </svg>
-                        Exportar a Excel
-                    </a>
+                    <div class="flex items-center gap-2">
+                        <form method="POST" action="{{ route('admin.orders.reprocess-all') }}"
+                            onsubmit="return confirm('Esto reprocesará {{ $reprocessAllCount }} pedido(s) en estado failed, siesa_error, sent_to_siesa o rpa_processing, desde el {{ $reprocessAllDateFrom->format('d/m/Y') }} hasta hoy.\n\nTambién se borrará todo el contenido actual de la carpeta \'pedidos\' en S3.\n\n¿Continuar?');">
+                            @csrf
+                            <button type="submit" class="ui-btn-secondary inline-flex items-center gap-2"
+                                {{ $reprocessAllCount === 0 ? 'disabled' : '' }}>
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"
+                                    class="h-5 w-5">
+                                    <path fill-rule="evenodd"
+                                        d="M4.5 4.5a.75.75 0 011.06 0l1.72 1.72A8.25 8.25 0 112.25 12a.75.75 0 011.5 0 6.75 6.75 0 104.31-6.29l1.41 1.41a.75.75 0 11-1.06 1.06L4.5 5.56a.75.75 0 010-1.06z"
+                                        clip-rule="evenodd" />
+                                </svg>
+                                Reprocesar todo ({{ $reprocessAllCount }})
+                            </button>
+                        </form>
+
+                        <a href="{{ route('admin.orders.export', request()->query()) }}"
+                            class="ui-btn-primary inline-flex items-center gap-2">
+                            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" class="h-5 w-5">
+                                <path fill-rule="evenodd"
+                                    d="M12 2.25a.75.75 0 01.75.75v11.69l3.22-3.22a.75.75 0 111.06 1.06l-4.5 4.5a.75.75 0 01-1.06 0l-4.5-4.5a.75.75 0 111.06-1.06l3.22 3.22V3a.75.75 0 01.75-.75zm-9 13.5a.75.75 0 01.75.75v2.25a1.5 1.5 0 001.5 1.5h13.5a1.5 1.5 0 001.5-1.5V16.5a.75.75 0 011.5 0v2.25a3 3 0 01-3 3H5.25a3 3 0 01-3-3V16.5a.75.75 0 01.75-.75z"
+                                    clip-rule="evenodd" />
+                            </svg>
+                            Exportar a Excel
+                        </a>
+                    </div>
                 </div>
 
                 <form method="GET" action="{{ route('admin.orders.index') }}" class="ui-orders-filter-grid">

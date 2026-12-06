@@ -54,6 +54,18 @@ class Kernel extends ConsoleKernel
             ->cron('10,40 * * * *')
             ->withoutOverlapping()
             ->timezone('America/Bogota');
+
+        // Alerta temprana: a esta hora ya deberían haber llegado los P97 de las
+        // corridas de 7am y 12pm del bot. Si no, probablemente el bot no está corriendo.
+        $schedule->command('siesa:check-p97-health --expected=2 --label="1:00 p.m."')
+            ->cron('0 13 * * *')
+            ->timezone('America/Bogota');
+
+        // Alerta de cierre de día: cubre que solo haya fallado la corrida de las 7pm,
+        // que la alerta de la 1pm no puede detectar.
+        $schedule->command('siesa:check-p97-health --expected=3 --label="9:00 p.m."')
+            ->cron('0 21 * * *')
+            ->timezone('America/Bogota');
     }
 
     /**
