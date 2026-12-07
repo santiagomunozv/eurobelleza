@@ -63,10 +63,26 @@ class BulkOrderReprocessService
             return;
         }
 
-        $disk->delete($files);
+        $deleted = 0;
 
-        Log::info('Reproceso masivo: carpeta pedidos de S3 purgada', [
-            'files_deleted' => count($files),
+        foreach ($files as $file) {
+            try {
+                $disk->delete($file);
+                $deleted++;
+            } catch (\Throwable $e) {
+                // Mismo patrón defensivo que SiesaRunResultProcessor::deleteSourceOrderFile:
+                // el usuario IAM de este disco no siempre tiene permiso de borrar, y un
+                // archivo que no se pueda limpiar no debe tumbar todo el reproceso masivo.
+                Log::warning('Reproceso masivo: no se pudo borrar un archivo de la carpeta pedidos en S3', [
+                    'file' => $file,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        Log::info('Reproceso masivo: purga de carpeta pedidos en S3 completada', [
+            'files_found' => count($files),
+            'files_deleted' => $deleted,
         ]);
     }
 }
