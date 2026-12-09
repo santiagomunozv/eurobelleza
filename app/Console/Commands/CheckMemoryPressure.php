@@ -21,8 +21,14 @@ class CheckMemoryPressure extends Command
         $window = (int) $this->option('window');
         $since = now()->subMinutes($window)->format('Y-m-d H:i:s');
 
-        $result = Process::run("journalctl --since '{$since}' --no-pager | grep -c 'memory pressure'");
-        $count = (int) trim($result->output());
+        $result = Process::run(['journalctl', '--since', $since, '--no-pager']);
+
+        if ($result->failed()) {
+            $this->error('No se pudo leer el journal del sistema: ' . trim($result->errorOutput()));
+            return self::FAILURE;
+        }
+
+        $count = substr_count($result->output(), 'memory pressure');
 
         $this->info("Eventos de presión de memoria en los últimos {$window} min: {$count} (umbral: {$threshold})");
 
