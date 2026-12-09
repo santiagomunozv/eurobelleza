@@ -206,58 +206,62 @@ class OrderController extends Controller
                 'Hora',
             ], ';');
 
-            // Datos (cursor: procesa un pedido a la vez en vez de cargarlos todos en memoria)
-            foreach ($query->cursor() as $order) {
-                $financialStatus = $order->order_json['financial_status'] ?? 'N/A';
-                $paymentGateways = $order->order_json['payment_gateway_names'] ?? [];
-                $paymentMethod = !empty($paymentGateways) ? $paymentGateways[0] : 'N/A';
+            // Datos: en lotes acotados (chunk), para que cada consulta a la BD traiga
+            // pocas filas a la vez en vez de que el driver de MySQL bufferee el
+            // resultado completo en memoria (esto seguía pasando con cursor()).
+            $query->chunk(200, function ($orders) use ($handle, $statusLabels, $financialStatusLabels, $warehouseMappings, $allPaymentGateways) {
+                foreach ($orders as $order) {
+                    $financialStatus = $order->order_json['financial_status'] ?? 'N/A';
+                    $paymentGateways = $order->order_json['payment_gateway_names'] ?? [];
+                    $paymentMethod = !empty($paymentGateways) ? $paymentGateways[0] : 'N/A';
 
-                // Si el payment gateway es "manual", buscar en tags usando el array precargado
-                if (strtolower($paymentMethod) === 'manual') {
-                    $tags = $order->order_json['tags'] ?? '';
-                    if (!empty($tags)) {
-                        $words = preg_split('/[\s,]+/', strtolower($tags));
-                        foreach ($words as $word) {
-                            if (strlen($word) < 3) {
-                                continue;
-                            }
-                            // Buscar en el array precargado
-                            foreach ($allPaymentGateways as $gatewayKey => $gatewayMapping) {
-                                if (str_contains($gatewayKey, $word)) {
-                                    $paymentMethod = $gatewayMapping->payment_gateway_name;
-                                    break 2;
+                    // Si el payment gateway es "manual", buscar en tags usando el array precargado
+                    if (strtolower($paymentMethod) === 'manual') {
+                        $tags = $order->order_json['tags'] ?? '';
+                        if (!empty($tags)) {
+                            $words = preg_split('/[\s,]+/', strtolower($tags));
+                            foreach ($words as $word) {
+                                if (strlen($word) < 3) {
+                                    continue;
+                                }
+                                // Buscar en el array precargado
+                                foreach ($allPaymentGateways as $gatewayKey => $gatewayMapping) {
+                                    if (str_contains($gatewayKey, $word)) {
+                                        $paymentMethod = $gatewayMapping->payment_gateway_name;
+                                        break 2;
+                                    }
                                 }
                             }
                         }
                     }
+
+                    $shippingAmount = floatval($order->order_json['total_shipping_price_set']['shop_money']['amount'] ?? 0);
+
+                    // Obtener bodega desde el array precargado
+                    $warehouseName = '';
+                    $fulfillments = $order->order_json['fulfillments'] ?? [];
+                    $locationId = $fulfillments[0]['location_id'] ?? null;
+                    if ($locationId && isset($warehouseMappings[$locationId])) {
+                        $warehouseName = $warehouseMappings[$locationId];
+                    }
+
+                    fputcsv($handle, [
+                        $order->shopify_order_number,
+                        $order->shopify_order_id,
+                        $order->customer_name ?? '',
+                        $order->customer_email ?? '',
+                        $order->total_price,
+                        $shippingAmount,
+                        $warehouseName,
+                        $financialStatusLabels[$financialStatus] ?? $financialStatus,
+                        $paymentMethod,
+                        $statusLabels[$order->status->value] ?? $order->status->value,
+                        $order->error_message ?? '',
+                        $order->created_at->format('d/m/Y'),
+                        $order->created_at->format('H:i'),
+                    ], ';');
                 }
-
-                $shippingAmount = floatval($order->order_json['total_shipping_price_set']['shop_money']['amount'] ?? 0);
-
-                // Obtener bodega desde el array precargado
-                $warehouseName = '';
-                $fulfillments = $order->order_json['fulfillments'] ?? [];
-                $locationId = $fulfillments[0]['location_id'] ?? null;
-                if ($locationId && isset($warehouseMappings[$locationId])) {
-                    $warehouseName = $warehouseMappings[$locationId];
-                }
-
-                fputcsv($handle, [
-                    $order->shopify_order_number,
-                    $order->shopify_order_id,
-                    $order->customer_name ?? '',
-                    $order->customer_email ?? '',
-                    $order->total_price,
-                    $shippingAmount,
-                    $warehouseName,
-                    $financialStatusLabels[$financialStatus] ?? $financialStatus,
-                    $paymentMethod,
-                    $statusLabels[$order->status->value] ?? $order->status->value,
-                    $order->error_message ?? '',
-                    $order->created_at->format('d/m/Y'),
-                    $order->created_at->format('H:i'),
-                ], ';');
-            }
+            });
 
             fclose($handle);
         }, $fileName, [
