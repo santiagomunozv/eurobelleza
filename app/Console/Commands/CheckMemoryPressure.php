@@ -19,9 +19,14 @@ class CheckMemoryPressure extends Command
     {
         $threshold = (int) $this->option('threshold');
         $window = (int) $this->option('window');
-        $since = now()->subMinutes($window)->format('Y-m-d H:i:s');
 
-        $result = Process::run(['journalctl', '--since', $since, '--no-pager']);
+        // journalctl interpreta --since en la hora local del servidor (UTC), no en
+        // config('app.timezone') (America/Bogota); si no se fuerza UTC acá, la
+        // ventana queda corrida ~5 horas y el conteo sale inflado (bug real visto
+        // en producción el 9 dic 2026: alertas repetidas con conteos altos "pegados").
+        $since = now('UTC')->subMinutes($window)->format('Y-m-d H:i:s');
+
+        $result = Process::run(['journalctl', '--utc', '--since', $since, '--no-pager']);
 
         if ($result->failed()) {
             $this->error('No se pudo leer el journal del sistema: ' . trim($result->errorOutput()));
