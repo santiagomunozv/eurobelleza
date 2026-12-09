@@ -66,6 +66,12 @@ class Kernel extends ConsoleKernel
         $schedule->command('siesa:check-p97-health --expected=3 --label="9:00 p.m."')
             ->cron('0 21 * * *')
             ->timezone('America/Bogota');
+
+        // Detecta si el servidor acumula presión de memoria (fuga lenta, ver incidentes
+        // de dic 6 y dic 9 de 2026) antes de que llegue a dejarlo sin responder.
+        $schedule->command('system:check-memory-pressure --threshold=10 --window=60')
+            ->hourly()
+            ->withoutOverlapping();
     }
 
     /**

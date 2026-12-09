@@ -149,7 +149,7 @@ class OrderController extends Controller
             $query->whereDate('created_at', '<=', $request->date_to);
         }
 
-        $orders = $query->orderBy('created_at', 'desc')->get();
+        $query->orderBy('created_at', 'desc');
 
         $statusLabels = [
             'pending' => 'Pendiente',
@@ -180,25 +180,10 @@ class OrderController extends Controller
             return strtolower($item->payment_gateway_name);
         });
 
-        // Cargar warehouses una sola vez para evitar N+1 queries
-        $locationIds = [];
-        foreach ($orders as $order) {
-            $fulfillments = $order->order_json['fulfillments'] ?? [];
-            $locationId = $fulfillments[0]['location_id'] ?? null;
-            if ($locationId) {
-                $locationIds[] = $locationId;
-            }
-        }
+        // Cargar todas las bodegas de una vez (conjunto pequeño y acotado, a diferencia de los pedidos)
+        $warehouseMappings = SiesaWarehouseMapping::all()->pluck('shopify_location_name', 'shopify_location_id');
 
-        $warehouseMappings = [];
-        if (!empty($locationIds)) {
-            $mappings = SiesaWarehouseMapping::whereIn('shopify_location_id', array_unique($locationIds))->get();
-            foreach ($mappings as $mapping) {
-                $warehouseMappings[$mapping->shopify_location_id] = $mapping->shopify_location_name;
-            }
-        }
-
-        return response()->streamDownload(function () use ($orders, $statusLabels, $financialStatusLabels, $warehouseMappings, $allPaymentGateways) {
+        return response()->streamDownload(function () use ($query, $statusLabels, $financialStatusLabels, $warehouseMappings, $allPaymentGateways) {
             $handle = fopen('php://output', 'w');
 
             // BOM para UTF-8 (para que Excel reconozca tildes)
@@ -221,8 +206,8 @@ class OrderController extends Controller
                 'Hora',
             ], ';');
 
-            // Datos
-            foreach ($orders as $order) {
+            // Datos (cursor: procesa un pedido a la vez en vez de cargarlos todos en memoria)
+            foreach ($query->cursor() as $order) {
                 $financialStatus = $order->order_json['financial_status'] ?? 'N/A';
                 $paymentGateways = $order->order_json['payment_gateway_names'] ?? [];
                 $paymentMethod = !empty($paymentGateways) ? $paymentGateways[0] : 'N/A';

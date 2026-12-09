@@ -1,0 +1,46 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Mail\MemoryPressureAlert;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Process;
+
+class CheckMemoryPressure extends Command
+{
+    protected $signature = 'system:check-memory-pressure
+                            {--threshold=10 : Cantidad de eventos de presión de memoria en la ventana que dispara la alerta}
+                            {--window=60 : Ventana de tiempo a revisar, en minutos}';
+
+    protected $description = 'Alerta por correo si el servidor muestra señales de presión de memoria sostenida (journalctl)';
+
+    public function handle(): int
+    {
+        $threshold = (int) $this->option('threshold');
+        $window = (int) $this->option('window');
+        $since = now()->subMinutes($window)->format('Y-m-d H:i:s');
+
+        $result = Process::run("journalctl --since '{$since}' --no-pager | grep -c 'memory pressure'");
+        $count = (int) trim($result->output());
+
+        $this->info("Eventos de presión de memoria en los últimos {$window} min: {$count} (umbral: {$threshold})");
+
+        if ($count < $threshold) {
+            return self::SUCCESS;
+        }
+
+        $alertEmail = config('monitoring.ops_alert_email');
+
+        if (!$alertEmail) {
+            $this->warn('No hay correo configurado en monitoring.ops_alert_email; no se envía alerta.');
+            return self::SUCCESS;
+        }
+
+        Mail::to($alertEmail)->send(new MemoryPressureAlert($count, $threshold, $window));
+
+        $this->warn("Alerta enviada a {$alertEmail}: {$count} eventos de presión de memoria en los últimos {$window} minutos.");
+
+        return self::SUCCESS;
+    }
+}
