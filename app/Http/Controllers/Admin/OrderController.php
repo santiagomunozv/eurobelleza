@@ -206,10 +206,33 @@ class OrderController extends Controller
                 'Hora',
             ], ';');
 
-            // Datos: en lotes acotados (chunk), para que cada consulta a la BD traiga
-            // pocas filas a la vez en vez de que el driver de MySQL bufferee el
-            // resultado completo en memoria (esto seguía pasando con cursor()).
-            $query->chunk(200, function ($orders) use ($handle, $statusLabels, $financialStatusLabels, $warehouseMappings, $allPaymentGateways) {
+            // Datos: en lotes acotados por "keyset" (WHERE created_at/id < último visto)
+            // en vez de chunk()/OFFSET, que se pone cada vez más lento a medida que
+            // avanza (tiene que saltarse más filas en cada tanda). Así cada tanda
+            // tarda igual sin importar cuántas lleve ya recorridas.
+            $batchSize = 200;
+            $lastCreatedAt = null;
+            $lastId = null;
+
+            while (true) {
+                $batchQuery = (clone $query);
+
+                if ($lastCreatedAt !== null) {
+                    $batchQuery->where(function ($q) use ($lastCreatedAt, $lastId) {
+                        $q->where('created_at', '<', $lastCreatedAt)
+                            ->orWhere(function ($q2) use ($lastCreatedAt, $lastId) {
+                                $q2->where('created_at', $lastCreatedAt)
+                                    ->where('id', '<', $lastId);
+                            });
+                    });
+                }
+
+                $orders = $batchQuery->orderBy('id', 'desc')->limit($batchSize)->get();
+
+                if ($orders->isEmpty()) {
+                    break;
+                }
+
                 foreach ($orders as $order) {
                     $financialStatus = $order->order_json['financial_status'] ?? 'N/A';
                     $paymentGateways = $order->order_json['payment_gateway_names'] ?? [];
@@ -261,7 +284,15 @@ class OrderController extends Controller
                         $order->created_at->format('H:i'),
                     ], ';');
                 }
-            });
+
+                $last = $orders->last();
+                $lastCreatedAt = $last->created_at;
+                $lastId = $last->id;
+
+                if ($orders->count() < $batchSize) {
+                    break;
+                }
+            }
 
             fclose($handle);
         }, $fileName, [
