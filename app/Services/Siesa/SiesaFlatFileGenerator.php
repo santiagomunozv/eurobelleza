@@ -22,17 +22,6 @@ class SiesaFlatFileGenerator
         'cliente', 'envio', 'entrega', 'factura', 'orden', 'nota',
     ];
 
-    // SKUs que, aunque Shopify los reporte con descuento del 100% (línea neta en
-    // $0), no deben enviarse como "obsequio" en Siesa: el motivo de obsequio (10)
-    // está amarrado al concepto 40 "Salidas/Obsequios por Venta", que es propio
-    // de Remisiones, no de Pedidos de Venta (confirmado con negocio oct/2026).
-    // Para estos SKUs se envía la línea como venta normal, con el precio de
-    // lista real y el descuento en el campo de descuento de línea (máx. 99.99%,
-    // el formato de 4 dígitos no admite un 100.00% exacto).
-    private const FORCE_DISCOUNT_INSTEAD_OF_GIFT_SKUS = [
-        'CARTUCHERA', // Obsequio Cartuchera KIDS
-    ];
-
     private OrderLogService $orderLogService;
     private SiesaWarehouseMappingRepository $warehouseRepository;
     private SiesaPaymentGatewayResolver $paymentGatewayResolver;
@@ -77,12 +66,16 @@ class SiesaFlatFileGenerator
 
         $lines = [];
         foreach ($lineItems as $lineItem) {
-            $forceDiscount = in_array($lineItem['sku'] ?? '', self::FORCE_DISCOUNT_INSTEAD_OF_GIFT_SKUS, true);
+            // Cualquier línea que llegue de Shopify con descuento del 100% (precio
+            // neto $0) se envía como venta normal con el descuento de línea, no por
+            // la ruta de "obsequio": el motivo de obsequio (motivo_obsequio, "01" en
+            // configuración) está amarrado al concepto 40 "Salidas/Obsequios por
+            // Venta", que es propio de Remisiones y no existe a nivel de Pedidos de
+            // Venta (confirmado con negocio oct/2026, tras ver que Siesa lo
+            // rechazaba sin importar el SKU).
+            $forceDiscount = $this->isGiftLine($lineItem);
 
-            // Detectar si es producto de obsequio (precio final = 0)
-            $isGift = !$forceDiscount && $this->isGiftLine($lineItem);
-
-            $lines[] = $this->generateLine($commonData, $lineItem, $config, false, $isGift, $forceDiscount);
+            $lines[] = $this->generateLine($commonData, $lineItem, $config, false, false, $forceDiscount);
         }
 
         // Agregar línea de envío si el valor es mayor a 0
@@ -379,9 +372,12 @@ class SiesaFlatFileGenerator
      * @param array $lineItem Producto del pedido
      * @param SiesaGeneralConfiguration $config Configuración general de SIESA
      * @param bool $isShipping Si es línea de envío (usa lista_precio_flete y motivo general)
-     * @param bool $isGift Si es producto de obsequio (usa lista_precio_obsequio y motivo_obsequio)
+     * @param bool $isGift Si es producto de obsequio (usa lista_precio_obsequio y motivo_obsequio).
+     *   Ya no se pasa como true desde generate(): el motivo de obsequio no es válido para
+     *   Pedidos de Venta en Siesa (ver $forceDiscount). Se conserva el parámetro por si algún
+     *   otro llamador lo necesita.
      * @param bool $forceDiscount Si debe enviarse como venta normal con precio de lista
-     *   real + descuento de línea, en vez de precio neto (ver FORCE_DISCOUNT_INSTEAD_OF_GIFT_SKUS)
+     *   real + descuento de línea, en vez de precio neto (líneas con descuento del 100%)
      * @return string Línea de 543 caracteres
      */
     private function generateLine(array $commonData, array $lineItem, SiesaGeneralConfiguration $config, bool $isShipping = false, bool $isGift = false, bool $forceDiscount = false): string
