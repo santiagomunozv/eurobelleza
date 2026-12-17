@@ -205,6 +205,24 @@
                                     caracteres</p>
                             </div>
 
+                            <!-- Lista de Descuento Obsequio -->
+                            <div class="ui-form-col">
+                                <label for="lista_descuento_obsequio" class="ui-label">
+                                    Lista de Descuento Obsequio <span class="text-red-500">*</span>
+                                </label>
+                                <input type="text" id="lista_descuento_obsequio" name="lista_descuento_obsequio"
+                                    maxlength="2"
+                                    value="{{ old('lista_descuento_obsequio', $configuration->lista_descuento_obsequio) }}"
+                                    class="ui-input-sm @error('lista_descuento_obsequio') border-red-500 @enderror"
+                                    placeholder="Ej: 10" required>
+                                @error('lista_descuento_obsequio')
+                                    <p class="ui-error">{{ $message }}</p>
+                                @enderror
+                                <p class="ui-help">Lista de descuento usada cuando un producto llega con 100% de
+                                    descuento (obsequio) y se envía como venta normal con descuento de línea.
+                                    Máximo 2 caracteres</p>
+                            </div>
+
                             <!-- Unidad de Captura -->
                             <div class="ui-form-col">
                                 <label for="unidad_captura" class="ui-label">

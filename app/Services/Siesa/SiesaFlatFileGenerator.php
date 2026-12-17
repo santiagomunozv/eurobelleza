@@ -448,9 +448,11 @@ class SiesaFlatFileGenerator
         $line .= SiesaFileStructure::padRight($listaPrecio, SiesaFileStructure::LISTA_PRECIO_LENGTH);
 
         // 19) Posiciones 135-136: Lista de descuento
-        // Requerida por Siesa cuando se envía un descuento de línea (campo 21);
-        // "99" = LIBRE, confirmado con negocio oct/2026.
-        $listaDescuento = $forceDiscount ? '99' : '';
+        // Requerida por Siesa cuando se envía un descuento de línea (campo 21).
+        // Configurable porque Siesa puede cambiar el código válido (confirmado
+        // con un plano de ejemplo de Siesa en dic/2026 que usa "10", distinto
+        // al "99"/LIBRE usado originalmente en oct/2026).
+        $listaDescuento = $forceDiscount ? $config->lista_descuento_obsequio : '';
         $line .= SiesaFileStructure::padRight($listaDescuento, SiesaFileStructure::LISTA_DESCUENTO_LENGTH);
 
         // 20) Posiciones 137-148: Precio unitario

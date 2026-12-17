@@ -24,6 +24,7 @@ class SiesaGeneralConfigurationSeeder extends Seeder
             'lista_precio' => '012',
             'lista_precio_flete' => '999',
             'lista_precio_obsequio' => '013',
+            'lista_descuento_obsequio' => '10',
             'unidad_captura' => 'UND',
             'tipo_cliente' => TipoClienteEnum::TERCERO,
             'tipo_busqueda_item' => TipoBusquedaItemEnum::REFERENCIA,
